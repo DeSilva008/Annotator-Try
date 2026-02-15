@@ -83,10 +83,12 @@ final_scores = (unified_df * ak_weights.values).sum(axis=1) / ak_weights.sum()
 print("--- ⚡ Phase 3: Automated Multi-Threshold Discovery ---")
 scores = final_scores.values
 
+# Calculate individual heuristics
 t_sigma = np.mean(scores) + (2 * np.std(scores))
 t_p95 = np.percentile(scores, 95)
 t_abs = 0.50
 
+# Natural Valley Detection
 kde = gaussian_kde(scores)
 x_vals = np.linspace(0, 1, 1000)
 y_vals = kde(x_vals)
@@ -95,27 +97,51 @@ valleys = x_vals[min_indices]
 filtered_valleys = [v for v in valleys if 0.25 < v < 0.9]
 t_gap = filtered_valleys[np.argmin(kde(filtered_valleys))] if filtered_valleys else 0.50
 
-t_final = (t_sigma + t_p95 + t_abs + t_gap) / 4
+# Organize into the 'methods' dictionary for the visualization
+methods = {
+    "2-Sigma": t_sigma,
+    "95th Percentile": t_p95,
+    "Static Absolute": t_abs,
+    "Natural Valley": t_gap
+}
+
+# Calculate Consensus
+t_final = np.mean(list(methods.values()))
+methods["CONSENSUS"] = t_final
+
+# Create the summary_df for the final print
+summary_df = pd.DataFrame(list(methods.items()), columns=['Method', 'Value'])
 
 # ==========================================
 # 5. FINAL ASSEMBLY & SAVE
 # ==========================================
-# Create a single summary dataframe for new columns
 new_cols = unified_df.copy()
 new_cols['Final_Spam_Score'] = final_scores
 new_cols['Final_Verdict'] = final_scores.apply(lambda x: 'Fake' if x >= t_final else 'Authentic')
 
-# Concat everything to the original dataframe once
 df_final = pd.concat([df, new_cols], axis=1)
 df_final.to_excel("Finalized_Spam_Results_Consensus.xlsx", index=False)
 
-# VISUALIZATION
+# --- VISUALIZATION (Updated) ---
+plt.figure(figsize=(12, 7))
+plt.hist(scores, bins=100, color='lightgray', alpha=0.7, label="Score Distribution")
 
-plt.figure(figsize=(10, 6))
-plt.hist(scores, bins=100, color='skyblue', alpha=0.6, label='Distribution')
-plt.axvline(t_final, color='red', linewidth=3, label=f'CONSENSUS THRESHOLD: {t_final:.3f}')
-plt.title(f"Final Spam Score Distribution (Threshold: {t_final:.3f})")
-plt.legend(); plt.show()
+colors = ['blue', 'green', 'orange', 'purple']
+# Iterate through individual methods (excluding the last 'CONSENSUS' entry)
+for i, (name, val) in enumerate(list(methods.items())[:-1]):
+    plt.axvline(val, color=colors[i % len(colors)], linestyle='--', label=f"{name}: {val:.3f}")
 
+# Plot the heavy red line for Consensus
+plt.axvline(t_final, color='red', linewidth=3, label=f"CONSENSUS: {t_final:.3f}")
+
+plt.title(f"Multi-Method Threshold Analysis ({len(df):,} Reviews)")
+plt.xlabel("Spam Score")
+plt.ylabel("Number of Reviews")
+plt.legend()
+plt.grid(axis='y', alpha=0.3)
+plt.show()
+
+print("\n--- Threshold Summary Table ---")
+print(summary_df)
 print(f"\n✅ Done! Final Threshold: {t_final:.4f}")
 print(f"Total Reviews Flagged as Fake: {np.sum(scores >= t_final)}")
